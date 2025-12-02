@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Local Music Playlist — Simple Player (Improved)</title>
+  <style>
+    :root{
+      --bg:#0f1724; --card:#0b1220; --muted:#9aa4b2; --accent:#7c5cff; --glass: rgba(255,255,255,0.03);
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{font-family:Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; margin:0; background:linear-gradient(180deg,var(--bg),#071225 120%); color:#e6eef6; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px}
+    .app{width:100%; max-width:980px; background:linear-gradient(180deg,var(--card), rgba(11,18,32,0.8)); border-radius:14px; box-shadow: 0 10px 30px rgba(2,6,23,0.7); padding:18px;}
+    header{display:flex; gap:12px; align-items:center}
+    h1{font-size:18px; margin:0}
+    p.lead{margin:0;color:var(--muted); font-size:13px}
+    .top{display:flex; gap:16px; margin-top:14px}
+    .left{flex:1; min-width:0}
+    .controls{display:flex; gap:8px; align-items:center; margin-top:12px}
+    button{background:var(--glass); border:1px solid rgba(255,255,255,0.03); color:inherit; padding:8px 10px; border-radius:10px; cursor:pointer}
+    button:active{transform:translateY(1px)}
+    button.primary{background:linear-gradient(90deg,var(--accent), #5ab0ff); color:#071225; font-weight:600}
+    .player{display:flex; gap:12px; align-items:center}
+    .big-btn{width:48px; height:48px; display:inline-grid; place-items:center; font-size:18px}
+    .playlist{width:360px; max-height:420px; overflow:auto; background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent); border-radius:10px; padding:10px}
+    .track{display:flex; gap:8px; align-items:center; padding:10px; border-radius:10px; cursor:pointer}
+    .track:focus{outline:2px solid rgba(124,92,255,0.25)}
+    .track:hover{background:rgba(255,255,255,0.02)}
+    .track.active{background:linear-gradient(90deg, rgba(124,92,255,0.14), rgba(90,176,255,0.06));}
+    .track .meta{flex:1; font-size:14px; min-width:0}
+    .meta .title{font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+    .meta .sub{font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+    .small{font-size:12px;color:var(--muted)}
+    .progress{height:8px; background:rgba(255,255,255,0.03); border-radius:999px; overflow:hidden}
+    .progress > i{display:block; height:100%; width:0%; background:linear-gradient(90deg,var(--accent), #5ab0ff)}
+    .row{display:flex; gap:8px; align-items:center}
+    input[type=file]{display:none}
+    .dropzone{border:2px dashed rgba(255,255,255,0.03); padding:12px; border-radius:10px; text-align:center; color:var(--muted);}
+    .actions{display:flex; gap:8px; flex-wrap:wrap}
+    .search{width:100%; padding:8px; border-radius:8px; border:1px solid rgba(255,255,255,0.03); background:transparent; color:inherit}
+    footer{margin-top:14px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap}
+    .tiny{font-size:12px; color:var(--muted)}
+    .handle{cursor:grab}
+
+    /* Mobile / touch improvements */
+    @media (max-width:880px){
+      body{padding:12px}
+      .top{flex-direction:column}
+      .playlist{width:100%; max-height:300px}
+      .big-btn{width:56px; height:56px; font-size:20px}
+      .dropzone{padding:14px}
+      .progress{height:10px}
+    }
+    @media (max-width:480px){
+      .big-btn{width:64px; height:64px; font-size:22px}
+      header h1{font-size:16px}
+    }
+  </style>
+</head>
+<body>
+  <div class="app" role="application" aria-label="Local music playlist player">
+    <header>
+      <div>
+        <h1>Local Music Playlist</h1>
+        <p class="lead">Upload audio files (MP3, WAV, OGG) to build and play a local playlist — no streaming required.</p>
+      </div>
+    </header>
+
+    <div class="top">
+      <div class="left">
+        <div class="dropzone" id="dropzone" tabindex="0">Drag & drop audio files here, or <label for="files" style="color:var(--accent);cursor:pointer;text-decoration:underline">choose files</label>
+          <input id="files" type="file" accept="audio/*" multiple aria-label="Choose audio files"/>
+        </div>
+
+        <div class="controls">
+          <div class="player" role="group" aria-label="Playback controls">
+            <button id="prev" title="Previous" class="big-btn" aria-label="Previous">⏮️</button>
+            <button id="play" title="Play/Pause" class="big-btn primary" aria-label="Play">▶️</button>
+            <button id="next" title="Next" class="big-btn" aria-label="Next">⏭️</button>
+          </div>
+
+          <div style="flex:1; min-width:0">
+            <div class="progress" aria-hidden="false"><i id="prog"></i></div>
+            <div style="display:flex;justify-content:space-between; margin-top:6px; align-items:center">
+              <div class="small" id="time">00:00 / 00:00</div>
+              <div class="row">
+                <button id="shuffle" title="Shuffle">🔀</button>
+                <button id="repeat" title="Repeat">🔁</button>
+                <input id="vol" type="range" min="0" max="1" step="0.01" value="1" style="width:120px" aria-label="Volume">
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div style="margin-top:12px" class="row">
+          <input id="search" class="search" placeholder="Search title / filename..." aria-label="Search tracks">
+          <div class="actions">
+            <button id="save">Save playlist</button>
+            <button id="load">Load playlist</button>
+            <button id="export">Export .json</button>
+            <button id="clear">Clear</button>
+          </div>
+        </div>
+
+      </div>
+
+      <aside class="playlist" id="playlist" aria-label="Playlist">
+        <div class="tiny">No tracks yet — add files to start</div>
+      </aside>
+    </div>
+
+    <footer>
+      <div class="tiny">Keyboard: Space=Play/Pause • ←/→ Prev/Next • S=Shuffle • R=Repeat</div>
+      <div class="tiny">Files are only used locally in your browser and not uploaded anywhere.</div>
+    </footer>
+
+    <!-- Hidden audio element -->
+    <audio id="audio" preload="metadata"></audio>
+  </div>
+
+  <script>
+    // Improved local playlist player: bugfixes + mobile/touch optimizations
+    const filesInput = document.getElementById('files');
+    const dropzone = document.getElementById('dropzone');
+    const playlistEl = document.getElementById('playlist');
+    const audio = document.getElementById('audio');
+    const playBtn = document.getElementById('play');
+    const prevBtn = document.getElementById('prev');
+    const nextBtn = document.getElementById('next');
+    const prog = document.getElementById('prog');
+    const timeEl = document.getElementById('time');
+    const vol = document.getElementById('vol');
+    const shuffleBtn = document.getElementById('shuffle');
+    const repeatBtn = document.getElementById('repeat');
+    const search = document.getElementById('search');
+    const saveBtn = document.getElementById('save');
+    const loadBtn = document.getElementById('load');
+    const exportBtn = document.getElementById('export');
+    const clearBtn = document.getElementById('clear');
+
+    // tracks: array of {id, name, src, duration, file}
+    let tracks = [];
+    let current = -1; // index into tracks
+    let isShuffle = false, isRepeat = false;
+
+    function readableTime(s){
+      if(!isFinite(s)) return '00:00';
+      const m = Math.floor(s/60).toString().padStart(2,'0');
+      const sec = Math.floor(s%60).toString().padStart(2,'0');
+      return `${m}:${sec}`;
+    }
+
+    // Render playlist with correct mapping to original indices (fixes bug when filtering)
+    function renderPlaylist(filter=''){
+      playlistEl.innerHTML = '';
+      const lower = (filter||'').toLowerCase();
+      // keep mapping between visible items and original tracks
+      const visible = tracks.map((t, idx) => ({t, idx})).filter(({t}) => (t.name||'').toLowerCase().includes(lower));
+      if(visible.length === 0){ playlistEl.innerHTML = '<div class="tiny">No tracks match.</div>'; return }
+
+      visible.forEach(({t, idx}) =>{
+        const el = document.createElement('div'); el.className = 'track' + (idx === current ? ' active' : ''); el.tabIndex = 0; el.dataset.index = idx; // store real index
+        const meta = document.createElement('div'); meta.className = 'meta';
+        const title = document.createElement('div'); title.className = 'title'; title.textContent = t.name;
+        const sub = document.createElement('div'); sub.className = 'sub'; sub.textContent = t.file?.type || 'local file';
+        meta.appendChild(title); meta.appendChild(sub);
+        const dur = document.createElement('div'); dur.className = 'small'; dur.textContent = t.duration?readableTime(t.duration):'--:--';
+        el.appendChild(meta); el.appendChild(dur);
+        el.addEventListener('click', ()=>{ playIndex(Number(el.dataset.index)); });
+        // support keyboard activation for accessibility
+        el.addEventListener('keydown', (e)=>{ if(e.key==='Enter' || e.key===' '){ e.preventDefault(); playIndex(Number(el.dataset.index)); } });
+        playlistEl.appendChild(el);
+      });
+    }
+
+    function addFiles(list){
+      const arr = Array.from(list).filter(f=> f.type && f.type.startsWith('audio') || true );
+      const promises = arr.map(file=> new Promise(resolve=>{
+        const id = Math.random().toString(36).slice(2,9);
+        const url = URL.createObjectURL(file);
+        const audioTest = new Audio();
+        audioTest.src = url;
+        audioTest.addEventListener('loadedmetadata', ()=>{
+          resolve({id, name: file.name.replace(/\.[^.]+$/,''), src:url, duration: audioTest.duration, file: {name:file.name, size:file.size, type:file.type}});
+        });
+        audioTest.addEventListener('error', ()=>{ resolve(null); });
+      }));
+      Promise.all(promises).then(items=>{
+        const added = items.filter(Boolean);
+        if(added.length === 0) return;
+        tracks = tracks.concat(added);
+        if(current === -1 && tracks.length>0) current = 0;
+        renderPlaylist(search.value);
+        saveToTemp();
+      });
+    }
+
+    filesInput.addEventListener('change', e=> addFiles(e.target.files));
+
+    ;['dragenter','dragover'].forEach(ev=> dropzone.addEventListener(ev, e=>{ e.preventDefault(); dropzone.style.borderColor='var(--accent)'; }));
+    ;['dragleave','drop'].forEach(ev=> dropzone.addEventListener(ev, e=>{ e.preventDefault(); dropzone.style.borderColor='rgba(255,255,255,0.03)'; }));
+    dropzone.addEventListener('drop', e=>{ const f = e.dataTransfer.files; addFiles(f); });
+
+    function playIndex(i){
+      if(i<0 || i>=tracks.length) return;
+      current = i;
+      const t = tracks[current];
+      if(!t) return;
+      if(audio.src) { try { URL.revokeObjectURL(audio.src); } catch(e){} }
+      audio.src = t.src;
+      audio.play().catch(()=>{});
+      playBtn.textContent='⏸️';
+      renderPlaylist(search.value);
+    }
+
+    playBtn.addEventListener('click', ()=>{
+      if(!audio.src && tracks.length>0) playIndex(current===-1?0:current);
+      else if(audio.paused) audio.play(); else audio.pause();
+    });
+    audio.addEventListener('play', ()=> playBtn.textContent='⏸️');
+    audio.addEventListener('pause', ()=> playBtn.textContent='▶️');
+
+    prevBtn.addEventListener('click', ()=>{
+      if(tracks.length===0) return;
+      if(isShuffle) { playIndex(Math.floor(Math.random()*tracks.length)); return }
+      const nextIdx = (current-1+tracks.length)%tracks.length; playIndex(nextIdx);
+    });
+    nextBtn.addEventListener('click', ()=>{
+      if(tracks.length===0) return;
+      if(isShuffle) { playIndex(Math.floor(Math.random()*tracks.length)); return }
+      const nextIdx = (current+1)%tracks.length; playIndex(nextIdx);
+    });
+
+    audio.addEventListener('timeupdate', ()=>{
+      const pct = (audio.currentTime/audio.duration||0)*100; prog.style.width = pct+'%';
+      timeEl.textContent = `${readableTime(audio.currentTime)} / ${readableTime(audio.duration)}`;
+    });
+
+    audio.addEventListener('ended', ()=>{
+      if(isRepeat) { audio.currentTime=0; audio.play(); return }
+      if(isShuffle) { playIndex(Math.floor(Math.random()*tracks.length)); return }
+      const nextIdx = (current+1)%tracks.length; if(nextIdx!==current) playIndex(nextIdx);
+    });
+
+    prog.parentElement.addEventListener('click', e=>{
+      const rect = prog.parentElement.getBoundingClientRect();
+      const pct = (e.clientX-rect.left)/rect.width; if(audio.duration) audio.currentTime = pct*audio.duration;
+    });
+
+    vol.addEventListener('input', ()=> audio.volume = vol.value);
+
+    shuffleBtn.addEventListener('click', ()=>{ isShuffle = !isShuffle; shuffleBtn.style.opacity = isShuffle?1:0.6; });
+    repeatBtn.addEventListener('click', ()=>{ isRepeat = !isRepeat; repeatBtn.style.opacity = isRepeat?1:0.6; });
+
+    search.addEventListener('input', ()=> renderPlaylist(search.value));
+
+    // persist small temporary playlist (blobs are not persistent across reloads), but we store metadata only
+    function saveToTemp(){
+      try{ const small = tracks.map(t=>({id:t.id, name:t.name, duration:t.duration, fileMeta:t.file})); localStorage.setItem('local_playlist_meta', JSON.stringify(small)); }catch(e){}
+    }
+
+    saveBtn.addEventListener('click', ()=>{
+      const data = tracks.map(t=>({name:t.name, duration:t.duration, fileName: t.file.name}));
+      localStorage.setItem('local_playlist_saved', JSON.stringify(data));
+      alert('Playlist metadata saved locally. Note: actual audio files are not saved by browser.');
+    });
+    loadBtn.addEventListener('click', ()=>{
+      const raw = localStorage.getItem('local_playlist_saved');
+      if(!raw){ alert('No saved playlist metadata found.'); return }
+      const data = JSON.parse(raw);
+      alert('Saved playlist loaded as metadata. You must still add the same audio files to play them.');
+    });
+    exportBtn.addEventListener('click', ()=>{
+      const data = tracks.map(t=>({name:t.name, duration:t.duration, fileName:t.file.name, size:t.file.size}));
+      const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href=url; a.download='playlist.json'; a.click(); URL.revokeObjectURL(url);
+    });
+
+    clearBtn.addEventListener('click', ()=>{
+      if(confirm('Clear current playlist?')){ tracks.forEach(t=> URL.revokeObjectURL(t.src)); tracks=[]; current=-1; audio.src=''; renderPlaylist(); }
+    });
+
+    // Keyboard shortcuts (avoid triggering while typing in inputs)
+    window.addEventListener('keydown', e=>{
+      const active = document.activeElement;
+      const typing = active && (active.tagName==='INPUT' || active.tagName==='TEXTAREA' || active.isContentEditable);
+      if(typing) return; // don't hijack typing
+      if(e.code==='Space'){ e.preventDefault(); playBtn.click(); }
+      if(e.key==='ArrowLeft'){ prevBtn.click(); }
+      if(e.key==='ArrowRight'){ nextBtn.click(); }
+      if(e.key.toLowerCase()==='s'){ shuffleBtn.click(); }
+      if(e.key.toLowerCase()==='r'){ repeatBtn.click(); }
+    });
+
+    // revoke lingering objectURLs on unload to free memory
+    window.addEventListener('beforeunload', ()=>{ tracks.forEach(t=>{ try{ URL.revokeObjectURL(t.src); }catch(e){} }); if(audio && audio.src) try{ URL.revokeObjectURL(audio.src); }catch(e){} });
+
+    // quick helper: if user reloads, show notice that files won't persist
+    (function(){
+      const metaRaw = localStorage.getItem('local_playlist_meta');
+      if(metaRaw){ try{ const meta = JSON.parse(metaRaw); if(meta && meta.length>0){ /* optionally show toast here */ } }catch(e){} }
+    })();
+
+    // initial render
+    renderPlaylist();
+
+  </script>
+</body>
+</html>
